@@ -1,0 +1,240 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[UTF8]{ctex} % 支持中文
+\usepackage{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\geometry{left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm}
+\usepackage{hyperref} % 放在导言区
+
+\begin{document}
+
+\begin{center}
+    \Huge{\textbf{哈尔滨工业大学（深圳）}}\\[1em]
+    \LARGE{机器人系统综合课程设计报告} \\[1em]
+    \Large{王烁超（2023313509）} \\
+    \Large{严霄阳（2023313513）}\\
+    \Large{任洲（2023313507）} \\
+    \Large{钱爽（2023313501）} \\[1em]
+    \Large{日期：2026/3/11}
+\end{center}
+
+\section*{第1章 绪论}
+
+\subsection*{1.1 研究任务}
+(1) 基本任务：基于机械时代机械臂，完成运动学求解与建模，实现运动控制。\\
+(2) 进阶任务：设计运动控制算法，实现控制机械臂完成直线和圆弧任务。\\
+(3) 高阶任务：基于机器时代机械臂完成视觉识别与抓取任务。
+
+\subsection*{1.2 任务分析}
+(1) 基本任务：对该机械臂进行正逆运动学分析。正运动学是指已知各关节角度求末端位置，逆运动学是指已知末端位置求各关节角度。分析基于DH参数法建立连杆间的齐次变换矩阵，并据此实现机械臂运动控制。\\
+
+(2) 进阶任务：核心为轨迹规划。通过插补算法在机械臂末端起点与终点间生成平滑轨迹，包括直线和圆弧轨迹。直线轨迹需将笛卡尔路径点转换为关节角，采用三次样条插值保证平滑性；圆弧轨迹需确定圆心、半径及平面参数，生成离散路径点并通过逆运动学求解轨迹。需解决坐标转换、插补密度及关节运动约束，实现高精度连续控制。\\
+
+(3) 高阶任务：利用USB摄像头采集图像，通过OpenCV处理及HSV调参，实现颜色物块识别。完成手眼标定建立相机与机械臂坐标转换关系，并控制机械臂气动吸盘抓取目标物块，实现视觉定位、吸盘控制与机械臂运动的时序协同。
+
+\section*{第2章 具体任务课程设计报告}
+
+\subsection*{2.1 基本任务}
+六自由度机械臂正逆运动学分析。\\
+正运动学：已知关节角求末端位姿。建立连杆坐标系，并将第2、4轴旋转90°以便计算。
+
+DH参数表：
+\[
+\begin{array}{c|c|c|c}
+i & d & a & \alpha \\
+\hline
+0 & 0 & 0 & 0 \\
+1 & d_1 & 0 & \frac{\pi}{2} \\
+2 & 0 & a_2 & 0 \\
+3 & 0 & a_3 & 0 \\
+4 & d_4 & 0 & \frac{\pi}{2} \\
+5 & d_5 & 0 & -\frac{\pi}{2} \\
+6 & d_6 & 0 & 0
+\end{array}
+\]
+
+正运动学公式：
+\[
+T_{i}^{i-1} = 
+\begin{bmatrix}
+\cos\theta_i & -\sin\theta_i \cos\alpha_i & \sin\theta_i \sin\alpha_i & a_i \cos\theta_i \\
+\sin\theta_i & \cos\theta_i \cos\alpha_i & -\cos\theta_i \sin\alpha_i & a_i \sin\theta_i \\
+0 & \sin\alpha_i & \cos\alpha_i & d_i \\
+0 & 0 & 0 & 1
+\end{bmatrix},\quad
+T_0^6 = \prod_{i=1}^{6} T_i^{i-1}
+\]
+
+末端姿态分量：
+\[
+\begin{aligned}
+n_x &= c_6\left[s_1 s_5 + \frac{(c_1 c_{234}-s_1 s_{234})c_5+(c_1 c_{234}+s_1 s_{234})c_5}{2}\right] - \frac{s_6[(s_1 c_{234}+c_1 s_{234})-(s_1 c_{234}-c_1 s_{234})]}{2} \\
+n_y &= c_6\left[\frac{(s_1 c_{234}+c_1 s_{234})c_5}{2} - c_1 s_5 + \frac{(s_1 c_{234}-c_1 s_{234})c_5}{2}\right] + s_6\frac{(c_1 c_{234}-s_1 s_{234})-(c_1 c_{234}+s_1 s_{234})}{2} \\
+n_z &= \frac{s_{234}c_6+c_{234}s_6}{2} + s_{234}c_5c_6 - \frac{s_{234}c_6 - c_{234}s_6}{2} \\
+o_x &= -\frac{c_6[(s_1 c_{234}+c_1 s_{234})-(s_1 c_{234}-c_1 s_{234})]}{2} - s_6\left[s_1 s_5 + \frac{(c_1 c_{234}-s_1 s_{234})c_5+(c_1 c_{234}+s_1 s_{234})c_5}{2}\right] \\
+o_y &= c_6\frac{(c_1 c_{234}-s_1 s_{234})-(c_1 c_{234}+s_1 s_{234})}{2} - s_6\left[\frac{(s_1 c_{234}+c_1 s_{234})c_5}{2}-c_1 s_5+\frac{(s_1 c_{234}-c_1 s_{234})c_5}{2}\right] \\
+o_z &= \frac{c_{234}c_6+s_{234}s_6}{2} + \frac{c_{234}c_6 - s_{234}s_6}{2} - s_{234}c_5 s_6
+\end{aligned}
+\]
+
+末端位置分量：
+\[
+\begin{aligned}
+p_x &= -\frac{d_5(s_1 c_{234}-c_1 s_{234})}{2} + \frac{d_5(s_1 c_{234}+c_1 s_{234})}{2} + d_4 s_1 - \frac{d_6(c_1 c_{234}-s_1 s_{234}) s_5}{2} - \frac{d_6(c_1 c_{234}+s_1 s_{234}) s_5}{2} + a_2 c_1 c_2 + d_6 c_5 s_1 + a_3 c_1 c_2 c_3 - a_3 c_1 s_2 s_3 \\
+p_y &= -\frac{d_5(c_1 c_{234}-s_1 s_{234})}{2} + \frac{d_5(s_1 c_{234}+c_1 s_{234})}{2} - d_4 c_1 - \frac{d_6(s_1 c_{234}+c_1 s_{234}) s_5}{2} - \frac{d_6(s_1 c_{234}-c_1 s_{234}) s_5}{2} - d_6 c_1 c_5 + a_2 c_2 s_1 + a_3 c_2 c_3 s_1 - a_3 s_1 s_2 s_3 \\
+p_z &= d_1 + \frac{d_6(c_{234}c_5 - s_{234}s_5)}{2} + a_3(s_2 c_3 + c_2 s_3) + a_2 s_2 - \frac{d_6(c_{234}c_5 + s_{234}s_5)}{2} - d_5 c_{234}
+\end{aligned}
+\]
+
+逆运动学公式：
+\[
+\begin{aligned}
+w_x &= p_x - d_6 a_x,\quad w_y = p_y - d_6 a_y, \quad w_z = p_z - d_6 a_z \\
+\theta_1 &= \arctan2(w_y, w_x),\quad r = \sqrt{w_x^2+w_y^2},\quad s = w_z - d_1 \\
+K &= r^2 + s^2 - a_2^2 - a_3^2, \quad D = \frac{K}{2 a_2 a_3} \\
+\theta_3 &= \arctan2(\sqrt{1-D^2}, D) \ \text{或} \ \arctan2(-\sqrt{1-D^2}, D) \\
+\theta_2 &= \arctan2(s,r) - \arctan2(a_3\sin\theta_3, a_2 + a_3\cos\theta_3) \\
+R_{36} &= R_{03}^T R_{06} \\
+\theta_5 &= \arctan2(\sqrt{r_{13}^2+r_{23}^2}, r_{33}) \ \text{或} \ \arctan2(-\sqrt{r_{13}^2+r_{23}^2}, r_{33}) \\
+\theta_4 &= \arctan2(-r_{23}/\sin\theta_5, r_{13}/\sin\theta_5), \quad
+\theta_6 = \arctan2(-r_{32}/\sin\theta_5, r_{31}/\sin\theta_5)
+\end{aligned}
+\]
+\subsection*{2.2 进阶任务}
+
+本任务目标为实现六自由度机械臂在空间中沿指定轨迹的平滑运动，包括直线和圆弧两类典型轨迹。实验中采用笛卡尔空间插值规划和关节空间插补相结合的方法，确保末端执行器精确、连续地运动。
+
+\subsubsection*{直线轨迹控制}
+
+直线运动控制采用笛卡尔空间插值方法实现。通过直接在末端执行器的笛卡尔坐标系中规划轨迹，可以精确控制机械臂沿空间直线运动。在实验中，给定起点位姿 $(x_0, y_0, z_0, \text{roll}, \text{pitch}, \text{yaw})$ 和终点位姿 $(x_f, y_f, z_f, \text{roll}, \text{pitch}, \text{yaw})$，通过逆运动学求解关节角，实现平滑运动。具体 Python 函数如下：
+\begin{figure}[h]
+		\centering %图片居中
+		\includegraphics[width=0.7\textwidth]{截屏2026-03-11 20.11.10.png} %插入图片，[]中设置图片大小，{}中是图片文件名
+		\caption{笛卡尔坐标系运动}
+		\label{Fig.main1} 
+\end{figure}
+% \begin{verbatim}
+% # 笛卡尔空间直线插值移动
+% arm.cartesian_space_interpolated_motion(
+%     x=0.21, y=-0.075, z=0.225,
+%     roll=-pi, pitch=0, yaw=-pi/2,
+%     x_speed=0.1, y_speed=0.1, z_speed=0.1,
+%     duration=5
+% )
+% \end{verbatim}
+
+\subsubsection*{圆弧轨迹控制}
+
+圆弧轨迹控制采用关节空间插补结合末端逆运动学实现。首先定义圆心 $(x_c, y_c, z_c)$ 和半径 $r$，利用参数方程生成离散点：
+\[
+x_i = x_c + r \cos\theta_i, \quad
+y_i = y_c + r \sin\theta_i, \quad
+z_i = z_c, \quad
+\theta_i \in [0, 2\pi)
+\]
+每个离散点通过逆运动学求解对应关节角度，再通过关节空间插补控制机械臂运动，保证末端沿圆弧平滑运动。
+
+Python 代码示例：
+
+\begin{figure}[h]
+		\centering %图片居中
+		\includegraphics[width=0.7\textwidth]{截屏2026-03-11 20.19.04.png} %插入图片，[]中设置图片大小，{}中是图片文件名
+		\caption{画圆}
+		\label{Fig.main1} 
+\end{figure}
+\subsubsection*{小结}
+
+通过笛卡尔空间插值实现直线轨迹控制，关节空间插补结合逆运动学实现圆弧轨迹控制，机械臂能够完成直线与圆弧的平滑运动，满足进阶任务的设计要求。这些轨迹规划方法可扩展至更复杂的空间曲线轨迹，为高阶任务的视觉抓取和路径跟踪提供基础。
+\section*{高阶任务：基于机器时代机械臂完成视觉识别与抓取任务}
+
+本任务目标是将机械臂控制程序与视觉识别程序结合，实现基于颜色识别的物块抓取。通过手眼标定将摄像头坐标转换为机械臂坐标，机械臂根据目标位置进行运动规划，实现自动抓取和堆放。
+
+\subsection*{机械臂整机控制}
+
+首先定义机械臂对象及基本操作，包括清除关节错误、使能、初始化、关节控制和末端执行器控制。
+
+\begin{figure}[h]
+		\centering %图片居中
+		\includegraphics[width=0.7\textwidth]{截屏2026-03-11 20.24.51.png} %插入图片，[]中设置图片大小，{}中是图片文件名
+		\caption{机械臂整机控制}
+		\label{Fig.main1} 
+\end{figure}
+
+相机和机械臂笛卡尔坐标系的手眼标定可通过交互式控制实现：
+
+\begin{figure}[h]
+		\centering %图片居中
+		\includegraphics[width=0.7\textwidth]{截屏2026-03-11 20.25.49.png} %插入图片，[]中设置图片大小，{}中是图片文件名
+		\caption{机械臂笛卡尔坐标系控制}
+		\label{Fig.main1} 
+\end{figure}
+
+末端执行器（气动吸盘）的控制如下：
+\newpage
+\begin{figure}[h]
+		\centering %图片居中
+		\includegraphics[width=0.7\textwidth]{截屏2026-03-11 20.26.52.png} %插入图片，[]中设置图片大小，{}中是图片文件名
+		\caption{气动吸盘控制}
+		\label{Fig.main1} 
+\end{figure}
+
+\subsection*{视觉识别与手眼标定}
+
+视觉部分采用摄像头获取图像，并通过 HSV 颜色空间检测蓝色和红色物块。经过手眼标定，将摄像头坐标转换为机械臂笛卡尔坐标。
+\newpage
+
+\begin{figure}[h]
+		\centering %图片居中
+		\includegraphics[width=0.7\textwidth]{截屏2026-03-11 20.29.27.png} %插入图片，[]中设置图片大小，{}中是图片文件名
+		\caption{手眼标定数据}
+		\label{Fig.main1} 
+\end{figure}
+
+\begin{figure}[h]
+		\centering %图片居中
+		\includegraphics[width=0.7\textwidth]{截屏2026-03-11 20.27.37.png} %插入图片，[]中设置图片大小，{}中是图片文件名
+		\caption{手眼标定结果}
+		\label{Fig.main1} 
+\end{figure}
+\newpage
+\subsection*{机械臂抓取控制逻辑}
+
+通过 Socket 与摄像头通信，实现目标位置的接收和抓取动作执行。机械臂根据目标颜色将物块放置在指定堆放位置，并在完成后返回初始位置。
+
+\begin{figure}[h]
+		\centering %图片居中
+		\includegraphics[width=0.7\textwidth]{截屏2026-03-11 20.34.51.png} %插入图片，[]中设置图片大小，{}中是图片文件名
+		\caption{机械臂控制程序（部分1）}
+		\label{Fig.main1} 
+\end{figure}
+
+\begin{figure}[h]
+		\centering %图片居中
+		\includegraphics[width=0.7\textwidth]{截屏2026-03-11 20.35.04.png} %插入图片，[]中设置图片大小，{}中是图片文件名
+		\caption{机械臂控制程序（部分2）}
+		\label{Fig.main1} 
+\end{figure}
+\subsection*{任务完成与机械臂复位}
+
+在抓取任务完成后，机械臂回原点并失能，确保安全：
+
+\begin{figure}[h]
+		\centering %图片居中
+		\includegraphics[width=0.7\textwidth]{截屏2026-03-11 20.36.27.png} %插入图片，[]中设置图片大小，{}中是图片文件名
+		\caption{机械臂回原点并失能}
+		\label{Fig.main1} 
+\end{figure}
+该高阶任务实现了视觉识别、坐标转换、机械臂运动规划及末端执行器控制的完整闭环，能够根据颜色识别自动抓取并堆放物块。
+
+\section*{第3章 总结}
+\section*{参考文献}
+[1] 林琳, 杨振崴. 竞技叠杯运动研究[J]. 体育文化导刊, 2015(01): 85-88.
+
+[2] 张付祥, 赵阳. UR5机器人运动学及奇异性分析[J]. 河北科技大学学报, 2019, 40(01): 51-59.
+
+[3] CSDN. UR机械臂正逆运动学求解[EB/OL]. 
+\url{https://blog.csdn.net/fengyu19930920/article/details/81144042?utm_source=blogxgwz2} [2019-12-31].
+
+[4] 徐文福, 梁斌. 冗余空间机器人操作臂：运动学、轨迹规划及控制[M]. 北京：科学出版社, 2017: 137-173.
+\end{document}
